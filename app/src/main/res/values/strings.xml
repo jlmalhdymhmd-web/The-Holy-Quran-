@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">القرآن الكريم</string>
+    <string name="tasbih_subhan_allah_alazeem">سبحان الله العظيم</string>
+    <string name="tasbih_alhamdulillah">الحمد لله رب العالمين</string>
+    <string name="tasbih_allahu_akbar">الله أكبر</string>
+    <string name="developer_credit_title">القرآن الكريم</string>
+    <string name="developer_credit_author">تصميم وتطوير: جمال علم الهدى محمد</string>
+    <string name="developer_credit_sadaqah">«صدقة جارية، نسأل الله أن يجعل هذا العمل خالصاً لوجهه الكريم»</string>
+    <string name="cd_mushaf_hero">صورة المصحف الشريف</string>
+    <string name="cd_qibla_compass">بوصلة اتجاه القبلة</string>
+</resources>
