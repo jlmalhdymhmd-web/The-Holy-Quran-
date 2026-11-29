@@ -228,6 +228,7 @@ object SalawatVoicePlayer {
 object ReminderScheduler {
     const val CHANNEL_ID = "alquran_reminders_channel"
     const val SALAWAT_CHANNEL_ID = "salawat_voice_channel_v1"
+    const val FCM_CHANNEL_ID = "alquran_fcm_channel_v1"
 
     const val ACTION_SALAWAT_ALARM = "com.example.notifications.ACTION_SALAWAT_ALARM"
     const val ACTION_REPLAY_SALAWAT = "com.example.notifications.ACTION_REPLAY_SALAWAT"
@@ -283,6 +284,16 @@ object ReminderScheduler {
                 enableVibration(true)
             }
             nm.createNotificationChannel(salawatChannel)
+
+            val fcmChannel = NotificationChannel(
+                FCM_CHANNEL_ID,
+                "الإشعارات والتحديثات العامة",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "إشعارات Firebase Cloud Messaging والتنبيهات الفورية من إدارة التطبيق"
+                enableVibration(true)
+            }
+            nm.createNotificationChannel(fcmChannel)
         }
     }
 

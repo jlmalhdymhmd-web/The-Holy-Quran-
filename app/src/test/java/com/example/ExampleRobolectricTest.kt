@@ -13,6 +13,7 @@ import com.example.data.repository.QuranRepository
 import com.example.notifications.ReminderScheduler
 import com.example.prayer.CitiesCatalog
 import com.example.prayer.PrayerTimeCalculator
+import com.example.remote.FirebaseRemoteControlManager
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -144,5 +145,56 @@ class ExampleRobolectricTest {
         assertTrue(defaults.salawatReminderEnabled)
         assertEquals("interval", defaults.salawatScheduleMode)
         assertEquals(60, defaults.salawatIntervalMinutes)
+    }
+
+    @Test
+    fun `firebase remote config force update logic and fcm channel work cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // Verify FCM channel exists
+        ReminderScheduler.ensureChannel(context)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val fcmChannel = nm?.getNotificationChannel(ReminderScheduler.FCM_CHANNEL_ID)
+        assertTrue("FCM notification channel must exist", fcmChannel != null)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, fcmChannel!!.importance)
+
+        // Verify Force Update evaluation with min_version_code & update_url
+        val notRequired = FirebaseRemoteControlManager.evaluateForceUpdate(
+            currentVersionCode = 5L,
+            minVersionCode = 5L,
+            updateUrl = "https://play.google.com/store/apps/details?id=com.aistudio.alquran.hdkwrm"
+        )
+        assertFalse(notRequired.isUpdateRequired)
+
+        val required = FirebaseRemoteControlManager.evaluateForceUpdate(
+            currentVersionCode = 1L,
+            minVersionCode = 2L,
+            updateUrl = "https://play.google.com/store/apps/details?id=com.aistudio.alquran.hdkwrm"
+        )
+        assertTrue(required.isUpdateRequired)
+        assertEquals(2L, required.minVersionCode)
+        assertTrue(FirebaseRemoteControlManager.isValidUpdateUrl(required.updateUrl))
+        assertFalse(FirebaseRemoteControlManager.isValidUpdateUrl("javascript:alert(1)"))
+        assertFalse(FirebaseRemoteControlManager.isValidUpdateUrl(""))
+
+        // Verify safe initialization when google-services.json is absent in test environment
+        FirebaseRemoteControlManager.initializeAndFetch(context)
+
+        // Verify share_app_url resolution and fallback when offline/blank
+        assertEquals(
+            "https://example.com/quran-app",
+            FirebaseRemoteControlManager.resolveShareAppUrl("https://example.com/quran-app")
+        )
+        assertEquals(
+            FirebaseRemoteControlManager.DEFAULT_SHARE_APP_URL,
+            FirebaseRemoteControlManager.resolveShareAppUrl("")
+        )
+        assertEquals(
+            FirebaseRemoteControlManager.DEFAULT_SHARE_APP_URL,
+            FirebaseRemoteControlManager.resolveShareAppUrl("not-a-valid-url")
+        )
+        val shareMessage = FirebaseRemoteControlManager.buildShareAppMessage("")
+        assertTrue(shareMessage.contains("القرآن الكريم"))
+        assertTrue(shareMessage.contains(FirebaseRemoteControlManager.DEFAULT_SHARE_APP_URL))
     }
 }

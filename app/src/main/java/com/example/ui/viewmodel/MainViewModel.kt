@@ -29,6 +29,9 @@ import com.example.notifications.ReminderScheduler
 import com.example.notifications.SalawatVoicePlayer
 import com.example.prayer.CitiesCatalog
 import com.example.prayer.PrayerTimeCalculator
+import com.example.remote.FirebaseRemoteControlManager
+import com.example.remote.ForceUpdateState
+import com.example.remote.RemoteNotificationMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -69,6 +72,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     val audioState: StateFlow<AudioPlaybackState> = audioManager.state
 
     val isSalawatVoicePlaying: StateFlow<Boolean> = SalawatVoicePlayer.isPlaying
+
+    val forceUpdateState: StateFlow<ForceUpdateState> = FirebaseRemoteControlManager.forceUpdateState
+    val latestPushNotification: StateFlow<RemoteNotificationMessage?> =
+        FirebaseRemoteControlManager.latestPushNotification
 
     val bookmarks: StateFlow<List<BookmarkEntity>> = bookmarkDao.getAllBookmarks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -409,6 +416,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun triggerTestSalawatNotification(): Boolean {
         return ReminderScheduler.triggerTestSalawatNotification(container.appContext)
+    }
+
+    fun initializeFirebaseRemoteControl() {
+        FirebaseRemoteControlManager.initializeAndFetch(container.appContext)
+    }
+
+    fun dismissPushNotification() {
+        FirebaseRemoteControlManager.dismissIncomingPush()
     }
 
     fun rescheduleAllNotifications() {

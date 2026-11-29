@@ -1,22 +1,16 @@
 package com.example
 
-import android.Manifest
-import android.os.Build
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -29,7 +23,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.notifications.ReminderScheduler
+import com.example.notifications.AlQuranFirebaseMessagingService
+import com.example.remote.FirebaseRemoteControlManager
 import com.example.ui.components.MiniAudioPlayerBar
 import com.example.ui.navigation.NavRoutes
 import com.example.ui.screens.AdhkarScreen
@@ -55,6 +50,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleNotificationIntent(intent)
         val container = AppContainer(applicationContext)
 
         setContent {
@@ -74,18 +70,12 @@ class MainActivity : ComponentActivity() {
             val distanceKm by viewModel.distanceToMeccaKm.collectAsStateWithLifecycle()
             val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
             val isSalawatVoicePlaying by viewModel.isSalawatVoicePlaying.collectAsStateWithLifecycle()
-
-            var askedNotificationPermission by remember { mutableStateOf(false) }
-            val startupNotificationLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestPermission()
-            ) { granted ->
-                if (granted) {
-                    viewModel.rescheduleAllNotifications()
-                }
-            }
+            val forceUpdateState by viewModel.forceUpdateState.collectAsStateWithLifecycle()
+            val latestPushNotification by viewModel.latestPushNotification.collectAsStateWithLifecycle()
 
             LaunchedEffect(Unit) {
                 viewModel.rescheduleAllNotifications()
+                viewModel.initializeFirebaseRemoteControl()
             }
 
             val darkTheme = when (settings.darkThemeMode) {
@@ -110,18 +100,6 @@ class MainActivity : ComponentActivity() {
                     val backStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = backStackEntry?.destination?.route
 
-                    LaunchedEffect(currentRoute) {
-                        if (currentRoute == NavRoutes.HOME &&
-                            !askedNotificationPermission &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                            !ReminderScheduler.hasNotificationPermission(this@MainActivity) &&
-                            (settings.salawatReminderEnabled || settings.prayerNotificationsEnabled)
-                        ) {
-                            askedNotificationPermission = true
-                            startupNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    }
-
                     Box(modifier = Modifier.fillMaxSize()) {
                         NavHost(
                             navController = navController,
@@ -144,6 +122,9 @@ class MainActivity : ComponentActivity() {
                                     surahs = surahs,
                                     dailyInspiration = dailyInspiration,
                                     prayerSchedule = prayerSchedule,
+                                    forceUpdateState = forceUpdateState,
+                                    latestPushNotification = latestPushNotification,
+                                    onDismissPushNotification = { viewModel.dismissPushNotification() },
                                     onReadQuran = { navController.navigate(NavRoutes.QURAN_INDEX) },
                                     onResumeLastRead = { page, surah, ayah ->
                                         navController.navigate(NavRoutes.mushafReader(page, surah, ayah))
@@ -401,6 +382,32 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val extras = intent?.extras ?: return
+        val title = extras.getString(AlQuranFirebaseMessagingService.EXTRA_FCM_TITLE)
+            ?: extras.getString("title")
+        val body = extras.getString(AlQuranFirebaseMessagingService.EXTRA_FCM_BODY)
+            ?: extras.getString("body")
+            ?: extras.getString("message")
+        val surah = extras.getInt(AlQuranFirebaseMessagingService.EXTRA_FCM_SURAH, -1)
+            .takeIf { it in 1..114 }
+            ?: extras.getString("surah_number")?.toIntOrNull()?.takeIf { it in 1..114 }
+
+        if (!title.isNullOrBlank() || !body.isNullOrBlank()) {
+            FirebaseRemoteControlManager.publishIncomingPush(
+                title = title ?: "القرآن الكريم",
+                body = body ?: "",
+                surahNumber = surah
+            )
         }
     }
 }

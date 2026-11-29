@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +22,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -38,8 +47,12 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -47,8 +60,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +75,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -64,12 +84,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.local.UserSettings
 import com.example.data.model.DailyInspiration
 import com.example.data.model.PrayerSchedule
 import com.example.data.model.Surah
 import com.example.data.model.toArabicDigits
+import com.example.notifications.ReminderScheduler
+import com.example.remote.FirebaseRemoteControlManager
+import com.example.remote.ForceUpdateState
+import com.example.remote.RemoteNotificationMessage
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.CairoFontFamily
 import com.example.ui.theme.CrescentAndStarsOrnament
@@ -102,6 +127,9 @@ fun HomeScreen(
     surahs: List<Surah>,
     dailyInspiration: DailyInspiration?,
     prayerSchedule: PrayerSchedule,
+    forceUpdateState: ForceUpdateState = ForceUpdateState(),
+    latestPushNotification: RemoteNotificationMessage? = null,
+    onDismissPushNotification: () -> Unit = {},
     onReadQuran: () -> Unit,
     onResumeLastRead: (Int, Int, Int) -> Unit,
     onListenQuran: () -> Unit,
@@ -115,7 +143,30 @@ fun HomeScreen(
     onOpenSettings: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     val lastSurah = surahs.getOrNull(settings.lastReadSurah - 1)
+
+    var askedNotificationPermission by remember { mutableStateOf(false) }
+    val fcmPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            ReminderScheduler.ensureChannel(context)
+            FirebaseRemoteControlManager.initializeAndFetch(context)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        ReminderScheduler.ensureChannel(context)
+        FirebaseRemoteControlManager.initializeAndFetch(context)
+        if (!askedNotificationPermission &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ReminderScheduler.hasNotificationPermission(context)
+        ) {
+            askedNotificationPermission = true
+            fcmPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val mainActions = listOf(
         HomeMenuButton(
@@ -208,6 +259,29 @@ fun HomeScreen(
                         onOpenSearch = onOpenSearchAndFavorites,
                         onOpenSettings = onOpenSettings
                     )
+                }
+
+                // Live Firebase Cloud Messaging Push Notification Banner
+                if (latestPushNotification != null) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = 720.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            RemotePushNotificationCard(
+                                notification = latestPushNotification,
+                                onOpenSurah = { surahNum ->
+                                    val targetSurah = surahs.getOrNull(surahNum - 1)
+                                    val page = targetSurah?.startPage ?: 1
+                                    onDismissPushNotification()
+                                    onResumeLastRead(page, surahNum, 1)
+                                },
+                                onDismiss = onDismissPushNotification
+                            )
+                        }
+                    }
                 }
 
                 // Resume Last Read Banner
@@ -317,7 +391,195 @@ fun HomeScreen(
                 }
             }
         }
+
+        if (forceUpdateState.isUpdateRequired) {
+            ForceUpdateDialog(
+                state = forceUpdateState,
+                onUpdateClick = {
+                    val url = forceUpdateState.updateUrl
+                    if (FirebaseRemoteControlManager.isValidUpdateUrl(url)) {
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            context.startActivity(intent)
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                context,
+                                "تعذّر فتح رابط التحديث. يرجى التحديث من المتجر.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "رابط التحديث غير متوفر حالياً. يرجى التحديث من متجر التطبيقات.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            )
+        }
     }
+}
+
+@Composable
+private fun RemotePushNotificationCard(
+    notification: RemoteNotificationMessage,
+    onOpenSurah: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("fcm_push_banner"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = ObsidianElevated)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.horizontalGradient(listOf(EmeraldDeep, ObsidianBlack)))
+                .border(1.5.dp, GoldBright, RoundedCornerShape(18.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = notification.title,
+                        tint = GoldBright,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = notification.title,
+                        fontFamily = CairoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = GoldBright
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "إغلاق الإشعار",
+                        tint = PureWhite
+                    )
+                }
+            }
+            Text(
+                text = notification.body,
+                fontFamily = CairoFontFamily,
+                fontSize = 14.sp,
+                color = PureWhite,
+                lineHeight = 22.sp
+            )
+            if (notification.surahNumber != null && notification.surahNumber in 1..114) {
+                Button(
+                    onClick = { onOpenSurah(notification.surahNumber) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GoldPrimary,
+                        contentColor = ObsidianBlack
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "فتح السورة في المصحف",
+                        fontFamily = CairoFontFamily,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForceUpdateDialog(
+    state: ForceUpdateState,
+    onUpdateClick: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        ),
+        modifier = Modifier.testTag("force_update_dialog"),
+        containerColor = EmeraldDark,
+        titleContentColor = GoldBright,
+        textContentColor = PureWhite,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = "تحديث إجباري",
+                tint = GoldBright,
+                modifier = Modifier.size(42.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "تحديث إجباري متوفر",
+                fontFamily = AmiriFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 26.sp,
+                color = GoldBright,
+                textAlign = TextAlign.Center
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = state.message,
+                    fontFamily = CairoFontFamily,
+                    fontSize = 14.sp,
+                    color = PureWhite,
+                    lineHeight = 22.sp,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "إصدارك الحالي: ${state.currentVersionCode} • الإصدار المطلوب: ${state.minVersionCode}",
+                    fontFamily = CairoFontFamily,
+                    fontSize = 12.sp,
+                    color = GoldBright.copy(alpha = 0.9f),
+                    textAlign = TextAlign.Center
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onUpdateClick,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GoldPrimary,
+                    contentColor = ObsidianBlack
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("force_update_button")
+            ) {
+                Text(
+                    text = "تحديث التطبيق الآن",
+                    fontFamily = CairoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+            }
+        }
+    )
 }
 
 @Composable

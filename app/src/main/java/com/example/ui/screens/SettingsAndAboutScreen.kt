@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -86,6 +88,7 @@ import com.example.data.local.UserSettings
 import com.example.data.model.Reciter
 import com.example.data.model.RecitersCatalog
 import com.example.notifications.ReminderScheduler
+import com.example.remote.FirebaseRemoteControlManager
 import com.example.ui.components.IslamicTopBar
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.CairoFontFamily
@@ -98,6 +101,7 @@ import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NaskhFontFamily
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.PureWhite
+import com.google.firebase.analytics.FirebaseAnalytics
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -748,6 +752,70 @@ fun SettingsAndAboutScreen(
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
+                }
+            }
+
+            // Share App via Android Share Sheet & Remote Config (share_app_url)
+            item {
+                SettingsCard(title = "مشاركة التطبيق", icon = Icons.Rounded.Share) {
+                    Text(
+                        text = "ساهم في نشر كتاب الله وشارك تطبيق «القرآن الكريم» مع الأهل والأصدقاء لتكون لك صدقة جارية.",
+                        fontFamily = CairoFontFamily,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            val shareUrl = FirebaseRemoteControlManager.getShareAppUrl(context)
+                            val promoText = FirebaseRemoteControlManager.buildShareAppMessage(shareUrl)
+                            FirebaseRemoteControlManager.logEvent(
+                                context,
+                                FirebaseAnalytics.Event.SHARE,
+                                Bundle().apply {
+                                    putString(FirebaseAnalytics.Param.CONTENT_TYPE, "app_share")
+                                    putString(FirebaseAnalytics.Param.ITEM_ID, shareUrl)
+                                }
+                            )
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, strings.appName)
+                                putExtra(Intent.EXTRA_TEXT, promoText)
+                            }
+                            try {
+                                context.startActivity(
+                                    Intent.createChooser(sendIntent, "مشاركة تطبيق القرآن الكريم")
+                                )
+                            } catch (_: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    "تعذّر فتح نافذة المشاركة على هذا الجهاز",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldDeep,
+                            contentColor = PureWhite
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("share_app_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = "مشاركة التطبيق",
+                            tint = GoldBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "مشاركة التطبيق",
+                            fontFamily = CairoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                    }
                 }
             }
 
