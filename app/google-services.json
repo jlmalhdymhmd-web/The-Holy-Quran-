@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "606710539720",
+    "project_id": "the-holy-quran-23bbb",
+    "storage_bucket": "the-holy-quran-23bbb.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:606710539720:android:a1fdccf2bd2331d258ccfd",
+        "android_client_info": {
+          "package_name": "com.aistudio.alquran.hdkwrm"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDOuybxlqdKdVGzGm5IejEBE475CEJclhQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
